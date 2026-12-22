@@ -1,0 +1,34 @@
+# Added by _core/scripts/apply-security-scans.mjs. Read-only: it reports, it deploys nothing.
+# The Monday run re-audits the packages even when nobody pushed, because advisories arrive
+# with no change to our code.
+name: Security checks
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks reads the whole history, not only the latest commit
+      - name: Secrets, whole history (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pre-commit
+        run: pip install pre-commit
+      - name: semgrep
+        run: pre-commit run semgrep --all-files
+      - name: bandit
+        run: pre-commit run bandit --all-files
+      - name: Package audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt

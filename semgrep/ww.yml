@@ -1,0 +1,94 @@
+# The fleet's own Semgrep rules (2026-10-04, Jove approved). WHY THIS FILE AND NOT A
+# REGISTRY PACK. The pre-commit hook runs these on every commit, so they must run offline,
+# upload nothing and never cry wolf: the 2026-09 audit found that a guard with many false
+# alarms taught the models to route around it. Each rule below is a tripwire for code that
+# is almost never right in a small booking or storefront site, and each was run over the
+# engine and every clone before it landed (0 findings on real code on 2026-10-04: the fleet
+# already bans dangerouslySetInnerHTML, see shared/portal-capability.test.ts).
+#
+# The wider community packs run on demand, never per commit:
+#   semgrep --config p/owasp-top-ten --config p/typescript --metrics=off .
+#
+# A real exception takes one comment on the line, with the reason:
+#   // nosemgrep: ww-html-sink (the string is a build-time constant)
+#
+# Test the rules, from inside this folder: semgrep --test .
+# (ww.tsx holds the cases; the pre-commit hook skips this folder).
+rules:
+  - id: ww-react-dangerous-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Markup that is not a plain string is handed to React as raw HTML. Render the
+      content as elements, or sanitise it and add `nosemgrep: ww-react-dangerous-html`
+      with the reason.
+    patterns:
+      - pattern: "({ __html: $X, ... })"
+      - pattern-not: '({ __html: "...", ... })'
+
+  - id: ww-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      eval and new Function run text as code. Nothing in a site needs them; if the text
+      comes from a visitor or a saved setting, it is a remote code hole.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: window.eval(...)
+      - pattern: new Function(...)
+
+  - id: ww-html-sink
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A value that is not a plain string is written into the page as HTML. Use
+      textContent, or build the elements.
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: $EL.insertAdjacentHTML($POS, $X)
+          - pattern: document.write($X)
+          - pattern: document.writeln($X)
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
+      - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+      - pattern-not: document.write("...")
+      - pattern-not: document.writeln("...")
+
+  - id: ww-shell-exec
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A shell command is built from a value that is not a plain string. Use
+      execFile or spawn with an argument array, so nothing is read as shell syntax.
+    patterns:
+      - pattern-either:
+          - pattern: execSync($CMD, ...)
+          - pattern: child_process.exec($CMD, ...)
+          - pattern: child_process.execSync($CMD, ...)
+      - pattern-not: execSync("...", ...)
+      - pattern-not: child_process.exec("...", ...)
+      - pattern-not: child_process.execSync("...", ...)
+
+  - id: ww-tls-verification-off
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Certificate checking is switched off, so anyone on the path can read and change
+      what this code sends.
+    pattern-either:
+      - pattern: "({ rejectUnauthorized: false, ... })"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+
+  - id: ww-weak-hash
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      md5 and sha1 are broken for anything a person could attack, such as passwords,
+      tokens and signatures. Use sha256 or better, or scrypt or bcrypt for passwords.
+    pattern-either:
+      - pattern: $C.createHash("md5")
+      - pattern: $C.createHash("sha1")
+      - pattern: createHash("md5")
+      - pattern: createHash("sha1")
