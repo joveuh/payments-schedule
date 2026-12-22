@@ -32,7 +32,9 @@ class DB_Ops:
         self.conn.commit()
 
     def all_rows(self) -> list[tuple]:
-        return self.conn.execute(f"SELECT * FROM {self.table_name}").fetchall()
+        # __init__ rejects any table name that isn't a bare identifier.
+        query = f"SELECT * FROM {self.table_name}"  # nosec B608
+        return self.conn.execute(query).fetchall()
 
     def close(self) -> None:
         self.conn.close()
